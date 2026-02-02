@@ -1,5 +1,5 @@
 const express = require('express');
-const { DefaultAzureCredential } = require('@azure/identity');
+const { ManagedIdentityCredential } = require('@azure/identity');
 const { LogsIngestionClient } = require('@azure/monitor-ingestion');
 
 const app = express();
@@ -17,20 +17,53 @@ console.log(`DCR Immutable ID: ${DCR_IMMUTABLE_ID}`);
 console.log(`Stream Name: ${STREAM_NAME}`);
 
 // Initialize Azure Monitor Ingestion Client
-let logsClient;
-if (DCE_ENDPOINT && DCR_IMMUTABLE_ID && STREAM_NAME) {
-  const credential = new DefaultAzureCredential();
-  logsClient = new LogsIngestionClient(DCE_ENDPOINT, credential);
-  console.log('Azure Monitor Ingestion Client initialized');
-} else {
-  console.warn('Missing DCR configuration - logs will only be printed to console');
+let logsClient = null;
+let initializationAttempted = false;
+let initializationError = null;
+
+// Create client immediately if config is available (don't test yet)
+function createLogsClient() {
+  if (initializationAttempted) {
+    return;
+  }
+  initializationAttempted = true;
+  
+  console.log('=== Creating Azure Monitor client ===');
+  console.log(`DCE_ENDPOINT: ${DCE_ENDPOINT || 'MISSING'}`);
+  console.log(`DCR_IMMUTABLE_ID: ${DCR_IMMUTABLE_ID || 'MISSING'}`);
+  console.log(`STREAM_NAME: ${STREAM_NAME || 'MISSING'}`);
+  
+  if (!DCE_ENDPOINT || !DCR_IMMUTABLE_ID || !STREAM_NAME) {
+    initializationError = 'Missing required environment variables';
+    console.error('✗ ' + initializationError);
+    return;
+  }
+  
+  try {
+    // Create credential - this doesn't actually authenticate yet
+    const credential = new ManagedIdentityCredential();
+    console.log('ManagedIdentityCredential object created');
+    
+    // Create client - this doesn't authenticate yet either
+    logsClient = new LogsIngestionClient(DCE_ENDPOINT, credential);
+    console.log('✓ LogsIngestionClient created (auth will happen on first upload)');
+  } catch (error) {
+    initializationError = error.message;
+    console.error('✗ Failed to create client:', error.message);
+  }
 }
+
+// Initialize on module load
+createLogsClient();
 
 // Function to send logs to Azure Monitor
 async function sendToAzureMonitor(logEntry) {
   if (!logsClient) {
-    console.log('Azure Monitor not configured, skipping upload');
-    return;
+    console.log('✗ Azure Monitor client not available');
+    if (initializationError) {
+      console.log('  Reason:', initializationError);
+    }
+    return { success: false, error: initializationError || 'Client not initialized' };
   }
 
   try {
@@ -42,10 +75,18 @@ async function sendToAzureMonitor(logEntry) {
       AppName: APP_NAME
     }];
 
+    console.log(`Uploading log to DCR ${DCR_IMMUTABLE_ID}, stream ${STREAM_NAME}`);
     await logsClient.upload(DCR_IMMUTABLE_ID, STREAM_NAME, logs);
     console.log(`✓ Log sent to Azure Monitor: ${logEntry.message}`);
+    return { success: true };
   } catch (error) {
-    console.error('Error sending log to Azure Monitor:', error.message);
+    console.error('✗ Error sending log to Azure Monitor');
+    console.error('Error type:', error.constructor.name);
+    console.error('Error message:', error.message);
+    if (error.statusCode) console.error('HTTP Status:', error.statusCode);
+    if (error.code) console.error('Error code:', error.code);
+    if (error.details) console.error('Details:', JSON.stringify(error.details));
+    return { success: false, error: error.message, code: error.code, statusCode: error.statusCode };
   }
 }
 
@@ -85,8 +126,14 @@ app.get('/', (req, res) => {
   res.json({
     status: 'healthy',
     appName: APP_NAME,
-    timestamp: new Date().toISOString(),
-    azureMonitorConfigured: !!logsClient
+    azureMonitorConfigured: !!logsClient,
+    initializationError: initializationError,
+    config: {
+      dceEndpoint: DCE_ENDPOINT ? 'SET' : 'MISSING',
+      dcrId: DCR_IMMUTABLE_ID ? 'SET' : 'MISSING',
+      streamName: STREAM_NAME ? 'SET' : 'MISSING'
+    },
+    timestamp: new Date().toISOString()
   });
 });
 
@@ -94,10 +141,11 @@ app.get('/', (req, res) => {
 app.get('/generate-log', async (req, res) => {
   const logEntry = generateLog();
   console.log(`[${logEntry.timestamp}] [${logEntry.level}] ${logEntry.message}`);
-  await sendToAzureMonitor(logEntry);
+  const result = await sendToAzureMonitor(logEntry);
   res.json({
-    message: 'Log generated and sent',
-    log: logEntry
+    message: result.success ? 'Log generated and sent to Azure Monitor' : 'Log generated but failed to send',
+    log: logEntry,
+    uploadResult: result
   });
 });
 
@@ -128,9 +176,12 @@ app.listen(port, () => {
   console.log('  GET / - Health check');
   console.log('  GET /generate-log - Generate a single log');
   console.log('  GET /generate-logs/:count - Generate multiple logs');
+  console.log('App started successfully!');
   
-  // Generate initial log
-  const initialLog = generateLog();
-  console.log(`[${initialLog.timestamp}] [${initialLog.level}] ${APP_NAME} started`);
-  sendToAzureMonitor(initialLog);
+  // Defer initial log generation to avoid blocking startup
+  setTimeout(() => {
+    const initialLog = generateLog();
+    console.log(`[${initialLog.timestamp}] [${initialLog.level}] ${APP_NAME} started`);
+    sendToAzureMonitor(initialLog);
+  }, 1000);
 });

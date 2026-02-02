@@ -27,9 +27,9 @@ echo -e "Resource Group: ${GREEN}$RG_NAME${NC}"
 echo -e "Workspace: ${GREEN}$WORKSPACE_NAME${NC}"
 echo ""
 
-# Query 1: Check App1Logs table
-echo -e "${BLUE}Checking App1Logs table...${NC}"
-APP1_QUERY="App1Logs | take 10 | project TimeGenerated, AppName, Level, Message | sort by TimeGenerated desc"
+# Query 1: Check App1Logs_CL table
+echo -e "${BLUE}Checking App1Logs_CL table...${NC}"
+APP1_QUERY="App1Logs_CL | take 10 | project TimeGenerated, AppName, Level, Message | sort by TimeGenerated desc"
 APP1_RESULT=$(az monitor log-analytics query \
     --workspace "$WORKSPACE_NAME" \
     --resource-group "$RG_NAME" \
@@ -39,17 +39,17 @@ APP1_RESULT=$(az monitor log-analytics query \
 APP1_COUNT=$(echo "$APP1_RESULT" | jq 'length')
 
 if [ "$APP1_COUNT" -gt 0 ]; then
-    echo -e "${GREEN}✓ Found $APP1_COUNT logs in App1Logs${NC}"
+    echo -e "${GREEN}✓ Found $APP1_COUNT logs in App1Logs_CL${NC}"
     echo "$APP1_RESULT" | jq -r '.[] | "  [\(.TimeGenerated)] [\(.Level)] \(.Message)"' | head -5
     echo ""
 else
-    echo -e "${YELLOW}⚠ No logs found in App1Logs yet${NC}"
+    echo -e "${YELLOW}⚠ No logs found in App1Logs_CL yet${NC}"
     echo ""
 fi
 
-# Query 2: Check App2Logs table
-echo -e "${BLUE}Checking App2Logs table...${NC}"
-APP2_QUERY="App2Logs | take 10 | project TimeGenerated, AppName, Level, Message | sort by TimeGenerated desc"
+# Query 2: Check App2Logs_CL table
+echo -e "${BLUE}Checking App2Logs_CL table...${NC}"
+APP2_QUERY="App2Logs_CL | take 10 | project TimeGenerated, AppName, Level, Message | sort by TimeGenerated desc"
 APP2_RESULT=$(az monitor log-analytics query \
     --workspace "$WORKSPACE_NAME" \
     --resource-group "$RG_NAME" \
@@ -59,17 +59,17 @@ APP2_RESULT=$(az monitor log-analytics query \
 APP2_COUNT=$(echo "$APP2_RESULT" | jq 'length')
 
 if [ "$APP2_COUNT" -gt 0 ]; then
-    echo -e "${GREEN}✓ Found $APP2_COUNT logs in App2Logs${NC}"
+    echo -e "${GREEN}✓ Found $APP2_COUNT logs in App2Logs_CL${NC}"
     echo "$APP2_RESULT" | jq -r '.[] | "  [\(.TimeGenerated)] [\(.Level)] \(.Message)"' | head -5
     echo ""
 else
-    echo -e "${YELLOW}⚠ No logs found in App2Logs yet${NC}"
+    echo -e "${YELLOW}⚠ No logs found in App2Logs_CL yet${NC}"
     echo ""
 fi
 
 # Query 3: Count logs by app
 echo -e "${BLUE}Summary by table:${NC}"
-SUMMARY_QUERY="union App1Logs, App2Logs | summarize Count=count() by AppName"
+SUMMARY_QUERY="union App1Logs_CL, App2Logs_CL | summarize Count=count() by AppName"
 SUMMARY_RESULT=$(az monitor log-analytics query \
     --workspace "$WORKSPACE_NAME" \
     --resource-group "$RG_NAME" \

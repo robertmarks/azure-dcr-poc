@@ -20,10 +20,10 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
 // Custom tables for DCR data
 resource customTable1 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
   parent: workspace
-  name: 'App1Logs'
+  name: 'App1Logs_CL'
   properties: {
     schema: {
-      name: 'App1Logs'
+      name: 'App1Logs_CL'
       columns: [
         {
           name: 'TimeGenerated'
@@ -52,10 +52,10 @@ resource customTable1 'Microsoft.OperationalInsights/workspaces/tables@2022-10-0
 
 resource customTable2 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
   parent: workspace
-  name: 'App2Logs'
+  name: 'App2Logs_CL'
   properties: {
     schema: {
-      name: 'App2Logs'
+      name: 'App2Logs_CL'
       columns: [
         {
           name: 'TimeGenerated'
@@ -110,6 +110,14 @@ resource app1 'Microsoft.Web/sites@2022-09-01' = {
       linuxFxVersion: 'NODE|20-lts'
       appSettings: [
         {
+          name: 'SCM_DO_BUILD_DURING_DEPLOYMENT'
+          value: 'true'
+        }
+        {
+          name: 'WEBSITE_NODE_DEFAULT_VERSION'
+          value: '~20'
+        }
+        {
           name: 'APP_NAME'
           value: 'App1'
         }
@@ -123,7 +131,7 @@ resource app1 'Microsoft.Web/sites@2022-09-01' = {
         }
         {
           name: 'STREAM_NAME'
-          value: 'Custom-App1Logs'
+          value: 'Custom-App1Logs_CL'
         }
       ]
     }
@@ -142,7 +150,16 @@ resource app2 'Microsoft.Web/sites@2022-09-01' = {
     serverFarmId: appServicePlan.id
     siteConfig: {
       linuxFxVersion: 'NODE|20-lts'
+      appCommandLine: 'npm start'
       appSettings: [
+        {
+          name: 'SCM_DO_BUILD_DURING_DEPLOYMENT'
+          value: 'true'
+        }
+        {
+          name: 'WEBSITE_NODE_DEFAULT_VERSION'
+          value: '~20'
+        }
         {
           name: 'APP_NAME'
           value: 'App2'
@@ -157,7 +174,7 @@ resource app2 'Microsoft.Web/sites@2022-09-01' = {
         }
         {
           name: 'STREAM_NAME'
-          value: 'Custom-App2Logs'
+          value: 'Custom-App2Logs_CL'
         }
       ]
     }
@@ -182,7 +199,7 @@ resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
   properties: {
     dataCollectionEndpointId: dataCollectionEndpoint.id
     streamDeclarations: {
-      'Custom-App1Logs': {
+      'Custom-App1Logs_CL': {
         columns: [
           {
             name: 'TimeGenerated'
@@ -218,13 +235,13 @@ resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
     dataFlows: [
       {
         streams: [
-          'Custom-App1Logs'
+          'Custom-App1Logs_CL'
         ]
         destinations: [
           'centralWorkspace'
         ]
         transformKql: 'source'
-        outputStream: 'Custom-App1Logs'
+        outputStream: 'Custom-App1Logs_CL'
       }
     ]
   }
@@ -240,7 +257,7 @@ resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
   properties: {
     dataCollectionEndpointId: dataCollectionEndpoint.id
     streamDeclarations: {
-      'Custom-App2Logs': {
+      'Custom-App2Logs_CL': {
         columns: [
           {
             name: 'TimeGenerated'
@@ -276,13 +293,13 @@ resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
     dataFlows: [
       {
         streams: [
-          'Custom-App2Logs'
+          'Custom-App2Logs_CL'
         ]
         destinations: [
           'centralWorkspace'
         ]
         transformKql: 'source'
-        outputStream: 'Custom-App2Logs'
+        outputStream: 'Custom-App2Logs_CL'
       }
     ]
   }

@@ -6,13 +6,13 @@ This project demonstrates role-based log access using Azure Data Collection Rule
 
 ```
 ┌─────────────┐       DCR 1        ┌──────────────────────────┐
-│   App 1     │───────────────────▶│  App1Logs table          │
+│   App 1     │───────────────────▶│  App1Logs_CL table       │
 │ (Node.js)   │                    │                          │
 └─────────────┘                    │                          │
                                    │   Log Analytics          │
 ┌─────────────┐       DCR 2        │   Workspace              │
 │   App 2     │───────────────────▶│                          │
-│ (Node.js)   │                    │  App2Logs table          │
+│ (Node.js)   │                    │  App2Logs_CL table       │
 └─────────────┘                    └──────────────────────────┘
 ```
 
@@ -20,7 +20,7 @@ This project demonstrates role-based log access using Azure Data Collection Rule
 
 - **Two Azure App Services**: Running identical Node.js applications that generate logs
 - **One Log Analytics Workspace**: Central location for all logs
-- **Two Custom Tables**: `App1Logs` and `App2Logs` for separate log storage
+- **Two Custom Tables**: `App1Logs_CL` and `App2Logs_CL` for separate log storage
 - **Two Data Collection Rules (DCRs)**: Route logs from each app to its dedicated table
 - **Data Collection Endpoint (DCE)**: Single endpoint for log ingestion
 
@@ -79,180 +79,236 @@ curl "$APP1_URL/generate-logs/10"
 curl "$APP2_URL/generate-logs/10"
 ```
 
-### 5. Verify Logs (Wait 5-10 minutes)
+### 5. Generate Test Logs
 
-Logs take 5-10 minutes to appear in Log Analytics. Then run:
+After deployment completes, the apps are ready. Generate test logs:
 
 ```bash
-./verify-logs.sh rg-dcr-demo <workspace-name>
+curl "https://app1-dcr-demo-<unique-id>.azurewebsites.net/generate-logs/5"
+curl "https://app2-dcr-demo-<unique-id>.azurewebsites.net/generate-logs/5"
 ```
 
-Or manually query in Azure Portal using the queries in [queries.kql](queries.kql).
+### 6. Verify Logs (Wait 2-5 minutes)
 
-## Manual Verification
+Logs typically appear in Log Analytics within 2-5 minutes of being sent. Query them in Azure Portal.
 
-### Using Azure Portal
+## Verification
 
-1. Navigate to your Log Analytics workspace in Azure Portal
-2. Go to **Logs** section
-3. Run these queries:
+### Using Azure Portal (Recommended)
 
+1. Navigate to your Log Analytics workspace: `law-dcr-demo-<unique-id>`
+2. Go to **Logs** section (in left menu)
+3. Run these queries to verify logs are in separate tables:
+
+**Check App1 logs:**
 ```kql
-// Check App1 logs (should only contain App1 data)
-App1Logs
+App1Logs_CL
 | take 20
 | project TimeGenerated, AppName, Level, Message
 | sort by TimeGenerated desc
+```
 
-// Check App2 logs (should only contain App2 data)
-App2Logs
+**Check App2 logs:**
+```kql
+App2Logs_CL
 | take 20
 | project TimeGenerated, AppName, Level, Message
 | sort by TimeGenerated desc
-
-// Verify separation
-union App1Logs, App2Logs
-| summarize Count=count() by AppName
 ```
 
-### Using Azure CLI
-
-```bash
-# Query App1 table
-az monitor log-analytics query \
-  --workspace <workspace-name> \
-  --resource-group rg-dcr-demo \
-  --analytics-query "App1Logs | take 10"
-
-# Query App2 table
-az monitor log-analytics query \
-  --workspace <workspace-name> \
-  --resource-group rg-dcr-demo \
-  --analytics-query "App2Logs | take 10"
+**Verify separation (should show only App1 in App1Logs_CL and App2 in App2Logs_CL):**
+```kql
+union 
+    (App1Logs_CL | extend TableName = "App1Logs_CL"),
+    (App2Logs_CL | extend TableName = "App2Logs_CL")
+| summarize 
+    TotalLogs = count(),
+    CorrectTable = countif((AppName == "App1" and TableName == "App1Logs_CL") or (AppName == "App2" and TableName == "App2Logs_CL")),
+    WrongTable = countif((AppName == "App1" and TableName == "App2Logs_CL") or (AppName == "App2" and TableName == "App1Logs_CL"))
+| project TotalLogs, CorrectTable, WrongTable, PercentCorrect = round(100.0 * CorrectTable / TotalLogs, 2)
 ```
+
+See [queries.kql](queries.kql) for additional useful queries.
 
 ## Project Structure
 
 ```
 .
-├── README.md                 # This file
-├── main.bicep               # Infrastructure as Code (Bicep)
-├── deploy.sh                # Deployment automation script
-├── verify-logs.sh           # Log verification script
-├── queries.kql              # Sample KQL queries
+├── README.md              # This file
+├── main.bicep             # Infrastructure as Code (Bicep)
+│                           # Defines: workspace, tables, apps, DCR, DCE
+├── deploy.sh              # One-command deployment
+├── queries.kql            # Sample KQL queries for verification
 └── app/
-    ├── package.json         # Node.js dependencies
-    └── server.js            # Log generation application
+    ├── package.json       # Node.js dependencies
+    ├── server.js          # Log generation application
+    └── .deployment        # Kudu build configuration
 ```
 
 ## Application Endpoints
 
 Each app exposes these endpoints:
 
-- `GET /` - Health check
-- `GET /generate-log` - Generate a single random log
-- `GET /generate-logs/:count` - Generate multiple logs (e.g., `/generate-logs/10`)
+- `GET /` - Health check (returns `{"status":"healthy", "azureMonitorConfigured":true/false}`)
+- `GET /generate-log` - Generate a single random log and send to Azure Monitor
+- `GET /generate-logs/:count` - Generate and send multiple logs (e.g., `/generate-logs/10`)
 
-The apps also automatically generate a log every 30 seconds.
+The apps automatically generate and send a log on startup (after 1 second delay).
 
 ## How It Works
 
 ### Data Flow
 
-1. **App Services** use Managed Identity to authenticate
-2. **Node.js application** sends logs to the Data Collection Endpoint (DCE)
-3. **Data Collection Rules (DCRs)** define:
-   - Which data streams to accept
-   - Schema validation
-   - Target Log Analytics workspace
-   - Destination table
+1. **App Services** authenticate using Managed Identity (no stored credentials)
+2. **Node.js application**:
+   - Initializes the Azure Monitor Logs Ingestion Client on first log send
+   - Validates the managed identity has permissions to the assigned DCR
+   - Sends logs to the Data Collection Endpoint (DCE) via HTTPS
+3. **Data Collection Rules (DCRs)** validate and route:
+   - Incoming log schema
+   - Identifies which table to store logs in
 4. **Log Analytics** stores logs in separate custom tables
 
-### DCR Configuration
+### Authentication Flow
 
-Each DCR:
-- Has its own immutable ID
-- Defines a custom stream schema
-- Routes to a specific table (`App1Logs` or `App2Logs`)
-- Uses role-based access control (RBAC) via Managed Identity
+- **Managed Identity**: Automatically created for each App Service
+- **Token Acquisition**: Uses DefaultAzureCredential (works in App Service with Managed Identity)
+- **RBAC**: Each app has "Monitoring Metrics Publisher" role scoped to its respective DCR
+- **No Secrets**: No connection strings or keys needed
 
-### Security
+### DCR Configuration Details
 
-- **Managed Identities**: Apps authenticate without storing credentials
-- **RBAC**: Each app only has permissions to write to its own DCR
-- **Separate Tables**: Logs are isolated at the table level
-- **Custom Schemas**: Each table can have different schemas if needed
+Each Data Collection Rule:
+- **Immutable ID**: Unique identifier used in app configuration
+- **Stream Declaration**: Defines schema for custom stream (e.g., `Custom-App1Logs_CL`)
+- **Destination**: Routes to specific Log Analytics workspace
+- **Output Stream**: Maps to target table (e.g., `App1Logs_CL`)
+- **Transform**: Uses KQL query (`source` = no transformation)
+
+### Log Flow Example
+
+```
+App generates log
+    ↓
+Call LogsIngestionClient.upload(DCR_ID, STREAM_NAME, logs)
+    ↓
+Authenticate with Managed Identity
+    ↓
+POST to Data Collection Endpoint
+    ↓
+DCR validates schema
+    ↓
+Logs routed to App1Logs_CL (or App2Logs_CL)
+    ↓
+Available in Log Analytics after 2-5 minutes
+```
+
+## Security
+
+- **Managed Identities**: Apps authenticate without any stored secrets or connection strings
+- **DefaultAzureCredential**: Uses App Service's managed identity automatically
+- **RBAC**: Each app only has `Monitoring Metrics Publisher` role on its own DCR
+- **Separate Tables**: Logs from App1 can never reach App2's table, enforced at DCR level
+- **Custom Schemas**: Each table has defined schema for data validation
+- **HTTPS Only**: All communication between app and DCE is encrypted
 
 ## Customization
 
-### Change Log Generation Frequency
-
-Edit [app/server.js](app/server.js):
-
-```javascript
-// Change from 30000 (30 seconds) to desired interval
-setInterval(async () => {
-  // ...
-}, 30000); // <- Change this value
-```
-
 ### Add Custom Log Fields
 
-1. Update the table schema in [main.bicep](main.bicep)
-2. Update the DCR stream declaration
-3. Modify the log structure in [app/server.js](app/server.js)
+1. Update table schema in [main.bicep](main.bicep) - add column to `customTable1` and `customTable2`
+2. Update DCR stream declaration in [main.bicep](main.bicep) 
+3. Modify log structure in [app/server.js](app/server.js) in the `generateLog()` function
+4. Update the log object sent in `sendToAzureMonitor()` function
+5. Redeploy: `az deployment group create --resource-group rg-dcr-demo --template-file main.bicep`
 
-### Use Different App Types
+### Use Different Runtime
 
-The Bicep template deploys Node.js apps, but you can modify:
-- `linuxFxVersion` in main.bicep to use Python, .NET, etc.
-- Replace the `app/` directory with your own application
+Change the runtime in [main.bicep](main.bicep):
+
+```bicep
+linuxFxVersion: 'NODE|20-lts'  // Change to PYTHON|3.11, DOTNETCORE|8.0, etc.
+```
+
+### Deploy to Different Region
+
+```bash
+./deploy.sh -r westus
+```
+
+### Modify Log Generation Logic
+
+Edit [app/server.js](app/server.js) - the `generateLog()` function creates random logs. Customize:
+- Log levels
+- Messages
+- Additional fields
+- Generation frequency
 
 ## Troubleshooting
 
-### No logs appearing?
+### Logs not appearing in Log Analytics?
 
-1. **Check app status**: 
-   ```bash
-   az webapp list -g rg-dcr-demo --query "[].{name:name, state:state}" -o table
-   ```
+**Step 1: Check app health**
+```bash
+curl https://app1-dcr-demo-<unique-id>.azurewebsites.net/
+# Look for: "status":"healthy" and "azureMonitorConfigured":true
+```
 
-2. **Check app logs**:
-   ```bash
-   az webapp log tail -g rg-dcr-demo -n <app-name>
-   ```
+**Step 2: Verify environment variables are set**
+```bash
+az webapp config appsettings list -g rg-dcr-demo -n app1-dcr-demo-<unique-id> \
+  --query "[?starts_with(name, 'DCE_') || starts_with(name, 'DCR_') || name=='STREAM_NAME'].{Setting:name, Value:value}" \
+  -o table
+```
 
-3. **Verify DCR configuration**:
-   ```bash
-   az monitor data-collection rule show -g rg-dcr-demo -n <dcr-name>
-   ```
+**Step 3: Check managed identity permissions**
+```bash
+# Get app's managed identity principal ID
+PRINCIPAL_ID=$(az webapp identity show -g rg-dcr-demo -n app1-dcr-demo-<unique-id> --query principalId -o tsv)
 
-4. **Check role assignments**:
-   ```bash
-   az role assignment list --scope <dcr-resource-id>
-   ```
+# Check role assignments
+az role assignment list --assignee $PRINCIPAL_ID --all -o table
+# Should show: "Monitoring Metrics Publisher" role scoped to the app's DCR
+```
+
+**Step 4: Verify DCR configuration**
+```bash
+az monitor data-collection rule show -g rg-dcr-demo -n dcr-app1-<unique-id> \
+  --query "{streams:streamDeclarations, dataFlows:dataFlows}" -o json
+# Verify outputStream matches table name (Custom-App1Logs_CL)
+```
+
+**Step 5: Check app logs**
+```bash
+az webapp log tail -g rg-dcr-demo -n app1-dcr-demo-<unique-id>
+# Look for initialization messages and any errors
+```
+
+### App reports "azureMonitorConfigured":false?
+
+This means the Azure Monitor client initialization failed. Common causes:
+
+1. **Managed identity not ready**: Wait 1-2 minutes after deployment
+2. **Role assignment not propagated**: Wait up to 10 minutes
+3. **DCR immutable ID is incorrect**: Verify in app settings
+4. **DCE endpoint is wrong**: Should be `https://dce-dcr-demo-<unique-id>-....ingest.monitor.azure.com`
+
+Check the app logs (Step 5 above) for detailed error messages.
 
 ### Deployment fails?
 
 - Ensure you have sufficient permissions in your Azure subscription
-- Check if the region supports all required services
-- Verify resource naming doesn't conflict with existing resources
+- Check region availability (not all regions support all services)
+- Try deploying to a different region: `./deploy.sh -r westus`
 
-### Authentication errors?
+### "ResourceNotFound" error mentioning table names?
 
-- Managed Identities are automatically created and assigned
-- Wait 1-2 minutes after deployment for identity propagation
-- Verify role assignments were created successfully
-
-## Cost Estimate
-
-Approximate monthly cost (East US region):
-- **App Service Plan (B1)**: ~$13/month
-- **Log Analytics Workspace**: Pay-per-GB ingested (first 5GB free)
-- **Data Collection Rules**: No charge
-- **Data Collection Endpoint**: No charge
-
-**Total**: ~$15-20/month for light testing
+Ensure the custom tables exist and have the `_CL` suffix:
+```bash
+az monitor log-analytics workspace table list -g rg-dcr-demo \
+  -n law-dcr-demo-<unique-id> --query "[?contains(name, 'App')].name" -o table
+# Should show: App1Logs_CL, App2Logs_CL
+```
 
 ## Cleanup
 
