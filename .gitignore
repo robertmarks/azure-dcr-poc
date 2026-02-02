@@ -1,0 +1,6 @@
+node_modules/
+*.log
+deployment-outputs.json
+app.zip
+.DS_Store
+.env

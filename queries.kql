@@ -1,0 +1,92 @@
+// KQL Queries for Verifying DCR Log Separation
+// Copy and paste these queries into the Log Analytics workspace in Azure Portal
+
+// ============================================
+// 1. Check logs in App1Logs table
+// ============================================
+App1Logs
+| take 20
+| project TimeGenerated, AppName, Level, Message
+| sort by TimeGenerated desc
+
+// ============================================
+// 2. Check logs in App2Logs table
+// ============================================
+App2Logs
+| take 20
+| project TimeGenerated, AppName, Level, Message
+| sort by TimeGenerated desc
+
+// ============================================
+// 3. Count logs by table
+// ============================================
+union App1Logs, App2Logs
+| summarize Count=count() by AppName, TableName = iif(AppName == "App1", "App1Logs", "App2Logs")
+| project AppName, TableName, Count
+
+// ============================================
+// 4. Verify logs are in separate tables
+// ============================================
+// This should show App1 logs only in App1Logs
+// and App2 logs only in App2Logs
+union 
+    (App1Logs | extend TableName = "App1Logs"),
+    (App2Logs | extend TableName = "App2Logs")
+| summarize 
+    TotalLogs = count(),
+    CorrectTable = countif((AppName == "App1" and TableName == "App1Logs") or (AppName == "App2" and TableName == "App2Logs")),
+    WrongTable = countif((AppName == "App1" and TableName == "App2Logs") or (AppName == "App2" and TableName == "App1Logs"))
+| project TotalLogs, CorrectTable, WrongTable, PercentCorrect = round(100.0 * CorrectTable / TotalLogs, 2)
+
+// ============================================
+// 5. Recent logs from both apps (last hour)
+// ============================================
+union App1Logs, App2Logs
+| where TimeGenerated > ago(1h)
+| project TimeGenerated, AppName, Level, Message
+| sort by TimeGenerated desc
+
+// ============================================
+// 6. Log level distribution per app
+// ============================================
+union App1Logs, App2Logs
+| summarize Count=count() by AppName, Level
+| sort by AppName, Level
+
+// ============================================
+// 7. Timeline of logs (last 24 hours)
+// ============================================
+union App1Logs, App2Logs
+| where TimeGenerated > ago(24h)
+| summarize Count=count() by AppName, bin(TimeGenerated, 1h)
+| sort by TimeGenerated desc
+
+// ============================================
+// 8. Verify table separation - App1 should only be in App1Logs
+// ============================================
+App1Logs
+| summarize 
+    TotalLogs = count(),
+    App1Logs = countif(AppName == "App1"),
+    App2Logs = countif(AppName == "App2")
+| extend IsCorrect = iif(App1Logs > 0 and App2Logs == 0, "✓ PASS", "✗ FAIL")
+| project TableName = "App1Logs", TotalLogs, App1Logs, App2Logs, IsCorrect
+
+// ============================================
+// 9. Verify table separation - App2 should only be in App2Logs
+// ============================================
+App2Logs
+| summarize 
+    TotalLogs = count(),
+    App1Logs = countif(AppName == "App1"),
+    App2Logs = countif(AppName == "App2")
+| extend IsCorrect = iif(App2Logs > 0 and App1Logs == 0, "✓ PASS", "✗ FAIL")
+| project TableName = "App2Logs", TotalLogs, App1Logs, App2Logs, IsCorrect
+
+// ============================================
+// 10. Sample log entries with full details
+// ============================================
+union App1Logs, App2Logs
+| take 5
+| project TimeGenerated, AppName, Level, Message, RawData
+| sort by TimeGenerated desc
