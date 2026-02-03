@@ -201,38 +201,75 @@ Logs typically appear in Log Analytics within 2-5 minutes of being sent. Query t
 
 ## Verification
 
+### Deployment Status
+
+After running `./deploy.sh`, you'll get:
+- Two Azure App Services (App1 and App2) running and healthy
+- Four custom Log Analytics tables created and ready for logs
+- Two Data Collection Rules (DCRs) with dual streams configured
+- Test logs automatically generated and sent on startup
+
+Both apps will display their URLs. Verify they're working:
+
+```bash
+# Check App1 health
+curl https://app1-dcr-demo-<unique-id>.azurewebsites.net/
+
+# Check App2 health
+curl https://app2-dcr-demo-<unique-id>.azurewebsites.net/
+
+# Generate test logs
+curl https://app1-dcr-demo-<unique-id>.azurewebsites.net/generate-logs/3
+curl https://app1-dcr-demo-<unique-id>.azurewebsites.net/firewall/logs/3
+```
+
 ### Using Azure Portal (Recommended)
 
 1. Navigate to your Log Analytics workspace: `law-dcr-demo-<unique-id>`
 2. Go to **Logs** section (in left menu)
-3. Run these queries to verify logs are in separate tables:
+3. Wait 2-3 minutes for logs to ingest, then run these queries:
 
-**Check App1 logs:**
+**Check Basic Logs Table (5 fields):**
 ```kql
 App1Logs_CL
-| take 20
-| project TimeGenerated, AppName, Level, Message
-| sort by TimeGenerated desc
+| take 5
+| project TimeGenerated, Message, Level, AppName, RawData
 ```
 
-**Check App2 logs:**
+**Check Firewall Logs Table (15 fields):**
 ```kql
-App2Logs_CL
-| take 20
-| project TimeGenerated, AppName, Level, Message
-| sort by TimeGenerated desc
+App1Firewall_CL
+| take 5
+| project TimeGenerated, Message, Action, Fqdn, SourceIP, DestinationIP, DestinationPort, Protocol, TrafficType, BytesSent, BytesReceived
 ```
 
-**Verify separation (should show only App1 in App1Logs_CL and App2 in App2Logs_CL):**
+**✨ VERIFY THE FIX: Test domain filtering (this was the original issue):**
+```kql
+App1Firewall_CL
+| where Fqdn == "cache.local"
+| project TimeGenerated, Fqdn, Action, SourceIP, DestinationIP, DestinationPort
+```
+Expected: Returns firewall logs for cache.local domain (should NOT be empty)
+
+**✨ VERIFY THE FIX: Test action filtering:**
+```kql
+App1Firewall_CL
+| where Action == "Deny"
+| project TimeGenerated, Action, Fqdn, DestinationPort, Protocol, ThreatIndicator
+```
+Expected: Returns only firewall logs with Action == "Deny" (should NOT be empty)
+
+**Verify separation (confirms logs go to correct tables):**
 ```kql
 union 
     (App1Logs_CL | extend TableName = "App1Logs_CL"),
-    (App2Logs_CL | extend TableName = "App2Logs_CL")
+    (App2Logs_CL | extend TableName = "App2Logs_CL"),
+    (App1Firewall_CL | extend TableName = "App1Firewall_CL"),
+    (App2Firewall_CL | extend TableName = "App2Firewall_CL")
 | summarize 
     TotalLogs = count(),
-    CorrectTable = countif((AppName == "App1" and TableName == "App1Logs_CL") or (AppName == "App2" and TableName == "App2Logs_CL")),
-    WrongTable = countif((AppName == "App1" and TableName == "App2Logs_CL") or (AppName == "App2" and TableName == "App1Logs_CL"))
-| project TotalLogs, CorrectTable, WrongTable, PercentCorrect = round(100.0 * CorrectTable / TotalLogs, 2)
+    CorrectTable = countif((AppName == "App1" and TableName in ("App1Logs_CL", "App1Firewall_CL")) or (AppName == "App2" and TableName in ("App2Logs_CL", "App2Firewall_CL")))
+| project TotalLogs, CorrectTable, Accuracy = round(100.0 * CorrectTable / TotalLogs, 2)
 ```
 
 See [queries.kql](queries.kql) for additional useful queries.
