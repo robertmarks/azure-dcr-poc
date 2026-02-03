@@ -24,8 +24,8 @@ const FIREWALL_STREAM_NAME = process.env.FIREWALL_STREAM_NAME;
 console.log(`Starting ${APP_NAME}...`);
 console.log(`DCE Endpoint: ${DCE_ENDPOINT}`);
 console.log(`DCR Immutable ID: ${DCR_IMMUTABLE_ID}`);
-console.log(`Basic Logs Stream: ${STREAM_NAME}`);
-console.log(`Firewall Logs Stream: ${FIREWALL_STREAM_NAME}`);
+console.log(`Stream Name: ${STREAM_NAME}`);
+console.log(`Firewall Stream Name: ${FIREWALL_STREAM_NAME}`);
 
 // Initialize Azure Monitor Ingestion Client
 let logsClient = null;
@@ -43,9 +43,8 @@ function createLogsClient() {
   console.log(`DCE_ENDPOINT: ${DCE_ENDPOINT || 'MISSING'}`);
   console.log(`DCR_IMMUTABLE_ID: ${DCR_IMMUTABLE_ID || 'MISSING'}`);
   console.log(`STREAM_NAME: ${STREAM_NAME || 'MISSING'}`);
-  console.log(`FIREWALL_STREAM_NAME: ${FIREWALL_STREAM_NAME || 'MISSING'}`);
   
-  if (!DCE_ENDPOINT || !DCR_IMMUTABLE_ID || !STREAM_NAME || !FIREWALL_STREAM_NAME) {
+  if (!DCE_ENDPOINT || !DCR_IMMUTABLE_ID || !STREAM_NAME) {
     initializationError = 'Missing required environment variables';
     console.error('✗ ' + initializationError);
     return;
@@ -78,9 +77,9 @@ async function sendToAzureMonitor(logEntry, streamNameOverride = null) {
     return { success: false, error: initializationError || 'Client not initialized' };
   }
 
-  const targetStream = streamNameOverride || STREAM_NAME;
-  
   try {
+    const targetStream = streamNameOverride || STREAM_NAME;
+    
     const logs = [{
       TimeGenerated: new Date().toISOString(),
       RawData: JSON.stringify(logEntry),
@@ -229,12 +228,30 @@ app.get('/firewall/portscan', async (req, res) => {
   
   for (const log of logs) {
     await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
-  }, async (req, res) => {
+  }
+  
+  res.json({
+    message: `Port scan simulation generated (${logs.length} attempts)`,
+    sourceIp: sourceIp,
+    portCount: logs.length,
+    ports: logs.map(l => l.DestinationPort)
+  });
+});
+
+app.get('/firewall/threat', async (req, res) => {
   // Generate a denied high-risk port connection
   const log = generateFirewallLog(APP_NAME, 'Deny', true);
   console.log(`Generated threat log: ${log.Message}`);
   
-  await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);, async (req, res) => {
+  await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
+  res.json({
+    message: 'Threat log generated and sent',
+    log: log,
+    riskLevel: 'HIGH'
+  });
+});
+
+app.get('/firewall/demo', async (req, res) => {
   // Generate mixed logs demonstrating different scenarios
   console.log('Starting firewall demo...');
   
@@ -260,7 +277,7 @@ app.get('/firewall/portscan', async (req, res) => {
   
   // 3. High-risk port deny
   const threatLog = generateFirewallLog(APP_NAME, 'Deny', true);
-  await sendToAzureMonitor(threatLog, FIREWALL_STREAM_NAME);
+  await sendToAzureMonitor(threatLog);
   results.logs.push({ type: 'HighRisk', ...threatLog });
   
   res.json({
@@ -325,6 +342,10 @@ app.get('/firewall/inbound/domain/:domain', async (req, res) => {
   
   for (const log of logs) {
     await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
+  }
+  
+  res.json({
+    message: `${count} inbound logs for domain "${domain}" generated and sent`,
     domain: domain,
     logs: logs,
     summary: {
