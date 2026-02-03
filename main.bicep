@@ -360,7 +360,7 @@ resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
         destinations: [
           'centralWorkspace'
         ]
-        transformKql: 'source'
+        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName, SourceIP, DestinationIP, DestinationPort, Protocol, Fqdn, Action, BytesSent, BytesReceived, ThreatIndicator, TrafficType'
         outputStream: 'Custom-App1Logs_CL'
       }
     ]
@@ -458,7 +458,7 @@ resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
         destinations: [
           'centralWorkspace'
         ]
-        transformKql: 'source'
+        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName, SourceIP, DestinationIP, DestinationPort, Protocol, Fqdn, Action, BytesSent, BytesReceived, ThreatIndicator, TrafficType'
         outputStream: 'Custom-App2Logs_CL'
       }
     ]
