@@ -1,5 +1,22 @@
 # Firewall DCR Testing - Quick Reference
 
+## Architecture Update
+
+The system now uses **separate tables for basic and firewall logs**:
+
+| Table | Type | Fields | Source Endpoint |
+|-------|------|--------|-----------------|
+| App1Logs_CL | Basic application logs | 5 fields | /generate-log |
+| App1Firewall_CL | Firewall traffic (inbound/outbound) | 15 fields | /firewall/* |
+| App2Logs_CL | Basic application logs | 5 fields | /generate-log |
+| App2Firewall_CL | Firewall traffic (inbound/outbound) | 15 fields | /firewall/* |
+
+**Why Two Tables?**
+- Clean separation between basic logs and firewall/security logs
+- Firewall logs have 15 fields with network and security data
+- Basic logs are lightweight with just 5 core fields
+- Easier to manage retention, access control, and querying by log type
+
 ## What's New
 
 Your app now generates **firewall-style logs** to test DCR filtering!

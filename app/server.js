@@ -19,11 +19,13 @@ const APP_NAME = process.env.APP_NAME || 'UnknownApp';
 const DCE_ENDPOINT = process.env.DCE_ENDPOINT;
 const DCR_IMMUTABLE_ID = process.env.DCR_IMMUTABLE_ID;
 const STREAM_NAME = process.env.STREAM_NAME;
+const FIREWALL_STREAM_NAME = process.env.FIREWALL_STREAM_NAME;
 
 console.log(`Starting ${APP_NAME}...`);
 console.log(`DCE Endpoint: ${DCE_ENDPOINT}`);
 console.log(`DCR Immutable ID: ${DCR_IMMUTABLE_ID}`);
-console.log(`Stream Name: ${STREAM_NAME}`);
+console.log(`Basic Logs Stream: ${STREAM_NAME}`);
+console.log(`Firewall Logs Stream: ${FIREWALL_STREAM_NAME}`);
 
 // Initialize Azure Monitor Ingestion Client
 let logsClient = null;
@@ -41,8 +43,9 @@ function createLogsClient() {
   console.log(`DCE_ENDPOINT: ${DCE_ENDPOINT || 'MISSING'}`);
   console.log(`DCR_IMMUTABLE_ID: ${DCR_IMMUTABLE_ID || 'MISSING'}`);
   console.log(`STREAM_NAME: ${STREAM_NAME || 'MISSING'}`);
+  console.log(`FIREWALL_STREAM_NAME: ${FIREWALL_STREAM_NAME || 'MISSING'}`);
   
-  if (!DCE_ENDPOINT || !DCR_IMMUTABLE_ID || !STREAM_NAME) {
+  if (!DCE_ENDPOINT || !DCR_IMMUTABLE_ID || !STREAM_NAME || !FIREWALL_STREAM_NAME) {
     initializationError = 'Missing required environment variables';
     console.error('✗ ' + initializationError);
     return;
@@ -66,7 +69,7 @@ function createLogsClient() {
 createLogsClient();
 
 // Function to send logs to Azure Monitor
-async function sendToAzureMonitor(logEntry) {
+async function sendToAzureMonitor(logEntry, streamNameOverride = null) {
   if (!logsClient) {
     console.log('✗ Azure Monitor client not available');
     if (initializationError) {
@@ -75,6 +78,8 @@ async function sendToAzureMonitor(logEntry) {
     return { success: false, error: initializationError || 'Client not initialized' };
   }
 
+  const targetStream = streamNameOverride || STREAM_NAME;
+  
   try {
     const logs = [{
       TimeGenerated: new Date().toISOString(),
@@ -84,8 +89,8 @@ async function sendToAzureMonitor(logEntry) {
       AppName: APP_NAME
     }];
 
-    console.log(`Uploading log to DCR ${DCR_IMMUTABLE_ID}, stream ${STREAM_NAME}`);
-    await logsClient.upload(DCR_IMMUTABLE_ID, STREAM_NAME, logs);
+    console.log(`Uploading log to DCR ${DCR_IMMUTABLE_ID}, stream ${targetStream}`);
+    await logsClient.upload(DCR_IMMUTABLE_ID, targetStream, logs);
     console.log(`✓ Log sent to Azure Monitor: ${logEntry.message}`);
     return { success: true };
   } catch (error) {
@@ -187,7 +192,7 @@ app.get('/firewall/log', async (req, res) => {
   const log = generateFirewallLog(APP_NAME, action === 'Mixed' ? null : action, highRiskPort);
   console.log(`Generated firewall log: ${log.Action} - ${log.Message}`);
   
-  await sendToAzureMonitor(log);
+  await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
   res.json({
     message: 'Firewall log generated and sent',
     log: log
@@ -202,7 +207,7 @@ app.get('/firewall/logs/:count', async (req, res) => {
   console.log(`Generated ${count} firewall logs (${action})`);
   
   for (const log of logs) {
-    await sendToAzureMonitor(log);
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
   }
   
   res.json({
@@ -223,31 +228,13 @@ app.get('/firewall/portscan', async (req, res) => {
   console.log(`Generated port scan logs from ${sourceIp} (${logs.length} attempts)`);
   
   for (const log of logs) {
-    await sendToAzureMonitor(log);
-  }
-  
-  res.json({
-    message: `Port scan simulation generated (${logs.length} attempts)`,
-    sourceIp: sourceIp,
-    portCount: logs.length,
-    ports: logs.map(l => l.DestinationPort)
-  });
-});
-
-app.get('/firewall/threat', async (req, res) => {
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
+  }, async (req, res) => {
   // Generate a denied high-risk port connection
   const log = generateFirewallLog(APP_NAME, 'Deny', true);
   console.log(`Generated threat log: ${log.Message}`);
   
-  await sendToAzureMonitor(log);
-  res.json({
-    message: 'Threat log generated and sent',
-    log: log,
-    riskLevel: 'HIGH'
-  });
-});
-
-app.get('/firewall/demo', async (req, res) => {
+  await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);, async (req, res) => {
   // Generate mixed logs demonstrating different scenarios
   console.log('Starting firewall demo...');
   
@@ -260,20 +247,20 @@ app.get('/firewall/demo', async (req, res) => {
   // 1. Normal allowed traffic
   for (let i = 0; i < 3; i++) {
     const log = generateFirewallLog(APP_NAME, 'Allow');
-    await sendToAzureMonitor(log);
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
     results.logs.push({ type: 'Allowed', ...log });
   }
   
   // 2. Some denies
   for (let i = 0; i < 2; i++) {
     const log = generateFirewallLog(APP_NAME, 'Deny');
-    await sendToAzureMonitor(log);
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
     results.logs.push({ type: 'Denied', ...log });
   }
   
   // 3. High-risk port deny
   const threatLog = generateFirewallLog(APP_NAME, 'Deny', true);
-  await sendToAzureMonitor(threatLog);
+  await sendToAzureMonitor(threatLog, FIREWALL_STREAM_NAME);
   results.logs.push({ type: 'HighRisk', ...threatLog });
   
   res.json({
@@ -297,7 +284,7 @@ app.get('/firewall/inbound/log', async (req, res) => {
   const log = generateInboundLog(APP_NAME);
   console.log(`Generated inbound log: ${log.Message}`);
   
-  await sendToAzureMonitor(log);
+  await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
   res.json({
     message: 'Inbound log generated and sent',
     log: log,
@@ -314,7 +301,7 @@ app.get('/firewall/inbound/logs/:count', async (req, res) => {
   console.log(`Generated ${logs.length} inbound logs (${action})`);
   
   for (const log of logs) {
-    await sendToAzureMonitor(log);
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
   }
   
   res.json({
@@ -337,11 +324,7 @@ app.get('/firewall/inbound/domain/:domain', async (req, res) => {
   console.log(`Generated ${logs.length} inbound logs for domain: ${domain}`);
   
   for (const log of logs) {
-    await sendToAzureMonitor(log);
-  }
-  
-  res.json({
-    message: `${count} inbound logs for domain "${domain}" generated and sent`,
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
     domain: domain,
     logs: logs,
     summary: {
@@ -367,7 +350,7 @@ app.get('/firewall/inbound/scenario', async (req, res) => {
   const logs = generateInboundScenario(APP_NAME);
   
   for (const log of logs) {
-    await sendToAzureMonitor(log);
+    await sendToAzureMonitor(log, FIREWALL_STREAM_NAME);
     results.logs.push(log);
   }
   

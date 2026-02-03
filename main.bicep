@@ -17,13 +17,46 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
   }
 }
 
-// Custom tables for DCR data
+// Custom table for basic logs (App1)
 resource customTable1 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
   parent: workspace
   name: 'App1Logs_CL'
   properties: {
     schema: {
       name: 'App1Logs_CL'
+      columns: [
+        {
+          name: 'TimeGenerated'
+          type: 'datetime'
+        }
+        {
+          name: 'RawData'
+          type: 'string'
+        }
+        {
+          name: 'Message'
+          type: 'string'
+        }
+        {
+          name: 'Level'
+          type: 'string'
+        }
+        {
+          name: 'AppName'
+          type: 'string'
+        }
+      ]
+    }
+  }
+}
+
+// Custom table for firewall logs (App1)
+resource customTable1Firewall 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
+  parent: workspace
+  name: 'App1Firewall_CL'
+  properties: {
+    schema: {
+      name: 'App1Firewall_CL'
       columns: [
         {
           name: 'TimeGenerated'
@@ -90,12 +123,46 @@ resource customTable1 'Microsoft.OperationalInsights/workspaces/tables@2022-10-0
   }
 }
 
+// Custom table for basic logs (App2)
 resource customTable2 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
   parent: workspace
   name: 'App2Logs_CL'
   properties: {
     schema: {
       name: 'App2Logs_CL'
+      columns: [
+        {
+          name: 'TimeGenerated'
+          type: 'datetime'
+        }
+        {
+          name: 'RawData'
+          type: 'string'
+        }
+        {
+          name: 'Message'
+          type: 'string'
+        }
+        {
+          name: 'Level'
+          type: 'string'
+        }
+        {
+          name: 'AppName'
+          type: 'string'
+        }
+      ]
+    }
+  }
+}
+
+// Custom table for firewall logs (App2)
+resource customTable2Firewall 'Microsoft.OperationalInsights/workspaces/tables@2022-10-01' = {
+  parent: workspace
+  name: 'App2Firewall_CL'
+  properties: {
+    schema: {
+      name: 'App2Firewall_CL'
       columns: [
         {
           name: 'TimeGenerated'
@@ -213,6 +280,10 @@ resource app1 'Microsoft.Web/sites@2022-09-01' = {
           name: 'STREAM_NAME'
           value: 'Custom-App1Logs_CL'
         }
+        {
+          name: 'FIREWALL_STREAM_NAME'
+          value: 'Custom-App1Firewall_CL'
+        }
       ]
     }
   }
@@ -256,6 +327,10 @@ resource app2 'Microsoft.Web/sites@2022-09-01' = {
           name: 'STREAM_NAME'
           value: 'Custom-App2Logs_CL'
         }
+        {
+          name: 'FIREWALL_STREAM_NAME'
+          value: 'Custom-App2Firewall_CL'
+        }
       ]
     }
   }
@@ -272,7 +347,7 @@ resource dataCollectionEndpoint 'Microsoft.Insights/dataCollectionEndpoints@2022
   }
 }
 
-// Data Collection Rule for App1
+// Data Collection Rule for App1 (handles both basic and firewall logs)
 resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
   name: 'dcr-app1-${uniqueString(resourceGroup().id)}'
   location: location
@@ -280,6 +355,30 @@ resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
     dataCollectionEndpointId: dataCollectionEndpoint.id
     streamDeclarations: {
       'Custom-App1Logs_CL': {
+        columns: [
+          {
+            name: 'TimeGenerated'
+            type: 'datetime'
+          }
+          {
+            name: 'RawData'
+            type: 'string'
+          }
+          {
+            name: 'Message'
+            type: 'string'
+          }
+          {
+            name: 'Level'
+            type: 'string'
+          }
+          {
+            name: 'AppName'
+            type: 'string'
+          }
+        ]
+      }
+      'Custom-App1Firewall_CL': {
         columns: [
           {
             name: 'TimeGenerated'
@@ -360,17 +459,28 @@ resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
         destinations: [
           'centralWorkspace'
         ]
-        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName, SourceIP, DestinationIP, DestinationPort, Protocol, Fqdn, Action, BytesSent, BytesReceived, ThreatIndicator, TrafficType'
+        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName'
         outputStream: 'Custom-App1Logs_CL'
+      }
+      {
+        streams: [
+          'Custom-App1Firewall_CL'
+        ]
+        destinations: [
+          'centralWorkspace'
+        ]
+        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName, SourceIP, DestinationIP, DestinationPort, Protocol, Fqdn, Action, BytesSent, BytesReceived, ThreatIndicator, TrafficType'
+        outputStream: 'Custom-App1Firewall_CL'
       }
     ]
   }
   dependsOn: [
     customTable1
+    customTable1Firewall
   ]
 }
 
-// Data Collection Rule for App2
+// Data Collection Rule for App2 (handles both basic and firewall logs)
 resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
   name: 'dcr-app2-${uniqueString(resourceGroup().id)}'
   location: location
@@ -378,6 +488,30 @@ resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
     dataCollectionEndpointId: dataCollectionEndpoint.id
     streamDeclarations: {
       'Custom-App2Logs_CL': {
+        columns: [
+          {
+            name: 'TimeGenerated'
+            type: 'datetime'
+          }
+          {
+            name: 'RawData'
+            type: 'string'
+          }
+          {
+            name: 'Message'
+            type: 'string'
+          }
+          {
+            name: 'Level'
+            type: 'string'
+          }
+          {
+            name: 'AppName'
+            type: 'string'
+          }
+        ]
+      }
+      'Custom-App2Firewall_CL': {
         columns: [
           {
             name: 'TimeGenerated'
@@ -458,13 +592,24 @@ resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
         destinations: [
           'centralWorkspace'
         ]
-        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName, SourceIP, DestinationIP, DestinationPort, Protocol, Fqdn, Action, BytesSent, BytesReceived, ThreatIndicator, TrafficType'
+        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName'
         outputStream: 'Custom-App2Logs_CL'
+      }
+      {
+        streams: [
+          'Custom-App2Firewall_CL'
+        ]
+        destinations: [
+          'centralWorkspace'
+        ]
+        transformKql: 'source | project TimeGenerated, RawData, Message, Level, AppName, SourceIP, DestinationIP, DestinationPort, Protocol, Fqdn, Action, BytesSent, BytesReceived, ThreatIndicator, TrafficType'
+        outputStream: 'Custom-App2Firewall_CL'
       }
     ]
   }
   dependsOn: [
     customTable2
+    customTable2Firewall
   ]
 }
 

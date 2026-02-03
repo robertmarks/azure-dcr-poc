@@ -87,7 +87,45 @@ else
     echo ""
 fi
 
-# Query 3: Count logs by app
+# Query 3: Check App1Firewall_CL table
+echo -e "${BLUE}Checking App1Firewall_CL table...${NC}"
+APP1FW_QUERY="App1Firewall_CL | take 10 | project TimeGenerated, Action, Fqdn, TrafficType | sort by TimeGenerated desc"
+APP1FW_RESULT=$(az monitor log-analytics query \
+    -w "$WORKSPACE_ID" \
+    --analytics-query "$APP1FW_QUERY" \
+    --output json 2>/dev/null)
+
+APP1FW_COUNT=$(echo "$APP1FW_RESULT" | jq 'length')
+
+if [ "$APP1FW_COUNT" -gt 0 ]; then
+    echo -e "${GREEN}✓ Found $APP1FW_COUNT firewall logs in App1Firewall_CL${NC}"
+    echo "$APP1FW_RESULT" | jq -r '.[] | "  [\(.TimeGenerated)] Action=\(.Action) Fqdn=\(.Fqdn) Type=\(.TrafficType)"' | head -5
+    echo ""
+else
+    echo -e "${YELLOW}⚠ No firewall logs found in App1Firewall_CL yet${NC}"
+    echo ""
+fi
+
+# Query 4: Check App2Firewall_CL table
+echo -e "${BLUE}Checking App2Firewall_CL table...${NC}"
+APP2FW_QUERY="App2Firewall_CL | take 10 | project TimeGenerated, Action, Fqdn, TrafficType | sort by TimeGenerated desc"
+APP2FW_RESULT=$(az monitor log-analytics query \
+    -w "$WORKSPACE_ID" \
+    --analytics-query "$APP2FW_QUERY" \
+    --output json 2>/dev/null)
+
+APP2FW_COUNT=$(echo "$APP2FW_RESULT" | jq 'length')
+
+if [ "$APP2FW_COUNT" -gt 0 ]; then
+    echo -e "${GREEN}✓ Found $APP2FW_COUNT firewall logs in App2Firewall_CL${NC}"
+    echo "$APP2FW_RESULT" | jq -r '.[] | "  [\(.TimeGenerated)] Action=\(.Action) Fqdn=\(.Fqdn) Type=\(.TrafficType)"' | head -5
+    echo ""
+else
+    echo -e "${YELLOW}⚠ No firewall logs found in App2Firewall_CL yet${NC}"
+    echo ""
+fi
+
+# Query 5: Count logs by app
 echo -e "${BLUE}Summary by table:${NC}"
 SUMMARY_QUERY="union App1Logs_CL, App2Logs_CL | summarize Count=count() by AppName"
 SUMMARY_RESULT=$(az monitor log-analytics query \
