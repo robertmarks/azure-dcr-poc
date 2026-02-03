@@ -1,5 +1,5 @@
 // Parameters
-param location string = resourceGroup().location
+param location string = 'uksouth'
 param workspaceName string = 'law-dcr-demo-${uniqueString(resourceGroup().id)}'
 param appServicePlanName string = 'asp-dcr-demo-${uniqueString(resourceGroup().id)}'
 param app1Name string = 'app1-dcr-demo-${uniqueString(resourceGroup().id)}'
@@ -45,6 +45,46 @@ resource customTable1 'Microsoft.OperationalInsights/workspaces/tables@2022-10-0
           name: 'AppName'
           type: 'string'
         }
+        {
+          name: 'SourceIP'
+          type: 'string'
+        }
+        {
+          name: 'DestinationIP'
+          type: 'string'
+        }
+        {
+          name: 'DestinationPort'
+          type: 'int'
+        }
+        {
+          name: 'Protocol'
+          type: 'string'
+        }
+        {
+          name: 'Fqdn'
+          type: 'string'
+        }
+        {
+          name: 'Action'
+          type: 'string'
+        }
+        {
+          name: 'BytesSent'
+          type: 'long'
+        }
+        {
+          name: 'BytesReceived'
+          type: 'long'
+        }
+        {
+          name: 'ThreatIndicator'
+          type: 'string'
+        }
+        {
+          name: 'TrafficType'
+          type: 'string'
+        }
       ]
     }
   }
@@ -75,6 +115,46 @@ resource customTable2 'Microsoft.OperationalInsights/workspaces/tables@2022-10-0
         }
         {
           name: 'AppName'
+          type: 'string'
+        }
+        {
+          name: 'SourceIP'
+          type: 'string'
+        }
+        {
+          name: 'DestinationIP'
+          type: 'string'
+        }
+        {
+          name: 'DestinationPort'
+          type: 'int'
+        }
+        {
+          name: 'Protocol'
+          type: 'string'
+        }
+        {
+          name: 'Fqdn'
+          type: 'string'
+        }
+        {
+          name: 'Action'
+          type: 'string'
+        }
+        {
+          name: 'BytesSent'
+          type: 'long'
+        }
+        {
+          name: 'BytesReceived'
+          type: 'long'
+        }
+        {
+          name: 'ThreatIndicator'
+          type: 'string'
+        }
+        {
+          name: 'TrafficType'
           type: 'string'
         }
       ]
@@ -221,6 +301,46 @@ resource dcr1 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
             name: 'AppName'
             type: 'string'
           }
+          {
+            name: 'SourceIP'
+            type: 'string'
+          }
+          {
+            name: 'DestinationIP'
+            type: 'string'
+          }
+          {
+            name: 'DestinationPort'
+            type: 'int'
+          }
+          {
+            name: 'Protocol'
+            type: 'string'
+          }
+          {
+            name: 'Fqdn'
+            type: 'string'
+          }
+          {
+            name: 'Action'
+            type: 'string'
+          }
+          {
+            name: 'BytesSent'
+            type: 'long'
+          }
+          {
+            name: 'BytesReceived'
+            type: 'long'
+          }
+          {
+            name: 'ThreatIndicator'
+            type: 'string'
+          }
+          {
+            name: 'TrafficType'
+            type: 'string'
+          }
         ]
       }
     }
@@ -277,6 +397,46 @@ resource dcr2 'Microsoft.Insights/dataCollectionRules@2022-06-01' = {
           }
           {
             name: 'AppName'
+            type: 'string'
+          }
+          {
+            name: 'SourceIP'
+            type: 'string'
+          }
+          {
+            name: 'DestinationIP'
+            type: 'string'
+          }
+          {
+            name: 'DestinationPort'
+            type: 'int'
+          }
+          {
+            name: 'Protocol'
+            type: 'string'
+          }
+          {
+            name: 'Fqdn'
+            type: 'string'
+          }
+          {
+            name: 'Action'
+            type: 'string'
+          }
+          {
+            name: 'BytesSent'
+            type: 'long'
+          }
+          {
+            name: 'BytesReceived'
+            type: 'long'
+          }
+          {
+            name: 'ThreatIndicator'
+            type: 'string'
+          }
+          {
+            name: 'TrafficType'
             type: 'string'
           }
         ]

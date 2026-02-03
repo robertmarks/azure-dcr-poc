@@ -55,7 +55,7 @@ chmod +x deploy.sh verify-logs.sh
 
 Follow the prompts:
 - Enter resource group name (default: `rg-dcr-demo`)
-- Enter Azure region (default: `eastus`)
+- Enter Azure region (default: `uksouth`)
 
 The script will:
 - Create a resource group

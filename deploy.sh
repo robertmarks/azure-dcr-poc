@@ -32,8 +32,8 @@ read -p "Enter resource group name (default: rg-dcr-demo): " RG_NAME
 RG_NAME=${RG_NAME:-rg-dcr-demo}
 
 # Prompt for location
-read -p "Enter Azure region (default: eastus): " LOCATION
-LOCATION=${LOCATION:-eastus}
+read -p "Enter Azure region (default: uksouth): " LOCATION
+LOCATION=${LOCATION:-uksouth}
 
 echo ""
 echo -e "${BLUE}Creating resource group...${NC}"
@@ -81,20 +81,22 @@ if [ $? -eq 0 ]; then
     zip -q -r ../app.zip .
     cd ..
     
-    az webapp deployment source config-zip \
+    az webapp deploy \
       --resource-group "$RG_NAME" \
       --name "$APP1_NAME" \
-      --src app.zip \
+      --src-path app.zip \
+      --type zip \
       --output none
     
     echo -e "${GREEN}  ✓ App 1 deployed${NC}"
     
     # Deploy to App 2
     echo -e "  Deploying to ${APP2_NAME}..."
-    az webapp deployment source config-zip \
+    az webapp deploy \
       --resource-group "$RG_NAME" \
       --name "$APP2_NAME" \
-      --src app.zip \
+      --src-path app.zip \
+      --type zip \
       --output none
     
     echo -e "${GREEN}  ✓ App 2 deployed${NC}"
@@ -109,9 +111,16 @@ if [ $? -eq 0 ]; then
     echo ""
     echo -e "${BLUE}Next Steps:${NC}"
     echo -e "1. Wait 2-3 minutes for apps to start"
-    echo -e "2. Generate logs by visiting:"
-    echo -e "   ${GREEN}$APP1_URL/generate-logs/5${NC}"
-    echo -e "   ${GREEN}$APP2_URL/generate-logs/5${NC}"
+    echo -e "2. Generate firewall logs by visiting:"
+    echo -e "   ${GREEN}Outbound Logs:${NC}"
+    echo -e "     $APP1_URL/firewall/demo (generates mixed outbound logs)"
+    echo -e "     $APP1_URL/firewall/logs/10 (10 outbound logs)"
+    echo -e "     $APP2_URL/firewall/demo"
+    echo -e "   ${GREEN}Inbound Logs:${NC}"
+    echo -e "     $APP1_URL/firewall/inbound/log (single inbound log)"
+    echo -e "     $APP1_URL/firewall/inbound/logs/10 (10 inbound logs)"
+    echo -e "     $APP1_URL/firewall/inbound/domain/api.example.com?count=5 (domain-specific)"
+    echo -e "     $APP2_URL/firewall/inbound/scenario (realistic API/DB/cache mix)"
     echo -e "3. Wait 5-10 minutes for logs to appear in Log Analytics"
     echo -e "4. Run verification queries:"
     echo -e "   ${GREEN}./verify-logs.sh $RG_NAME $WORKSPACE_NAME${NC}"
