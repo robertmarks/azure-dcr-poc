@@ -272,7 +272,50 @@ union
 | project TotalLogs, CorrectTable, Accuracy = round(100.0 * CorrectTable / TotalLogs, 2)
 ```
 
-See [queries.kql](queries.kql) for additional useful queries.
+### Additional Useful Queries
+
+**Count logs by app and table:**
+```kql
+union App1Logs_CL, App1Firewall_CL, App2Logs_CL, App2Firewall_CL
+| summarize Count=count() by AppName, TableName = case(
+    AppName == "App1" and DestinationPort > 0, "App1Firewall_CL",
+    AppName == "App1", "App1Logs_CL",
+    AppName == "App2" and DestinationPort > 0, "App2Firewall_CL",
+    AppName == "App2", "App2Logs_CL",
+    "Unknown")
+| sort by AppName, TableName
+```
+
+**Recent logs (last hour):**
+```kql
+union App1Logs_CL, App1Firewall_CL, App2Logs_CL, App2Firewall_CL
+| where TimeGenerated > ago(1h)
+| project TimeGenerated, AppName, Level, Message, Action
+| sort by TimeGenerated desc
+```
+
+**Log level distribution per app:**
+```kql
+union App1Logs_CL, App2Logs_CL
+| summarize Count=count() by AppName, Level
+| sort by AppName, Level
+```
+
+**Firewall traffic summary (last 24 hours):**
+```kql
+union App1Firewall_CL, App2Firewall_CL
+| where TimeGenerated > ago(24h)
+| summarize Count=count() by AppName, Action, TrafficType
+| sort by AppName, TrafficType, Count desc
+```
+
+**Top blocked destinations:**
+```kql
+union App1Firewall_CL, App2Firewall_CL
+| where Action == "Deny"
+| summarize Count=count() by Fqdn, DestinationPort
+| top 10 by Count
+```
 
 ## Project Structure
 
