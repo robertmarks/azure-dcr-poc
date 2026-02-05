@@ -35,18 +35,60 @@ RG_NAME=${RG_NAME:-rg-dcr-demo}
 read -p "Enter Azure region (default: uksouth): " LOCATION
 LOCATION=${LOCATION:-uksouth}
 
+# Optional Azure Monitor service principal objectId (for Event Hub Data Sender)
+read -p "Enter Azure Monitor principal objectId (optional, leave blank to skip): " AZ_MONITOR_PRINCIPAL_ID
+
 echo ""
 echo -e "${BLUE}Creating resource group...${NC}"
 az group create --name "$RG_NAME" --location "$LOCATION" --output none
 echo -e "${GREEN}✓ Resource group created: $RG_NAME${NC}"
 echo ""
 
-echo -e "${BLUE}Deploying infrastructure (this may take 5-10 minutes)...${NC}"
-DEPLOYMENT_OUTPUT=$(az deployment group create \
+echo -e "${BLUE}Deploying infrastructure (phase 1/2: core resources)...${NC}"
+DEPLOYMENT_PARAMS=()
+if [ -n "$AZ_MONITOR_PRINCIPAL_ID" ]; then
+  DEPLOYMENT_PARAMS+=(--parameters azureMonitorPrincipalId="$AZ_MONITOR_PRINCIPAL_ID")
+fi
+
+az deployment group create \
   --resource-group "$RG_NAME" \
   --template-file main.bicep \
-  --query 'properties.outputs' \
-  --output json)
+  "${DEPLOYMENT_PARAMS[@]}" \
+  --parameters deployDcrs=false \
+  --output none
+
+echo -e "${GREEN}✓ Phase 1 complete. Waiting for workspace tables to activate...${NC}"
+sleep 120
+
+echo -e "${BLUE}Deploying infrastructure (phase 2/2: DCRs)...${NC}"
+DEPLOYMENT_OUTPUT=""
+MAX_RETRIES=5
+RETRY_DELAY=90
+ATTEMPT=1
+
+while [ $ATTEMPT -le $MAX_RETRIES ]; do
+  echo -e "${BLUE}DCR deployment attempt ${ATTEMPT}/${MAX_RETRIES}...${NC}"
+  if DEPLOYMENT_OUTPUT=$(az deployment group create \
+      --resource-group "$RG_NAME" \
+      --template-file main.bicep \
+      "${DEPLOYMENT_PARAMS[@]}" \
+      --parameters deployDcrs=true \
+      --query 'properties.outputs' \
+      --output json); then
+    break
+  fi
+
+  if [ $ATTEMPT -lt $MAX_RETRIES ]; then
+    echo -e "${RED}DCR deployment failed. Waiting ${RETRY_DELAY}s before retry...${NC}"
+    sleep $RETRY_DELAY
+  fi
+  ATTEMPT=$((ATTEMPT + 1))
+done
+
+if [ -z "$DEPLOYMENT_OUTPUT" ]; then
+  echo -e "${RED}✗ DCR deployment failed after ${MAX_RETRIES} attempts${NC}"
+  exit 1
+fi
 
 if [ $? -eq 0 ]; then
     echo -e "${GREEN}✓ Infrastructure deployed successfully!${NC}"
@@ -58,6 +100,10 @@ if [ $? -eq 0 ]; then
     APP2_NAME=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.app2Name.value')
     APP1_URL=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.app1Url.value')
     APP2_URL=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.app2Url.value')
+    MGMT_WORKSPACE=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.managementWorkspaceName.value')
+    EH_NAMESPACE=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.eventHubNamespaceName.value')
+    EH_BRIDGE=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.eventHubBridgeName.value')
+    EH_SIEM=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.eventHubSiemName.value')
     
     echo -e "${BLUE}Deployment Information:${NC}"
     echo -e "  Resource Group: ${GREEN}$RG_NAME${NC}"
@@ -66,6 +112,10 @@ if [ $? -eq 0 ]; then
     echo -e "    URL: ${GREEN}$APP1_URL${NC}"
     echo -e "  App 2: ${GREEN}$APP2_NAME${NC}"
     echo -e "    URL: ${GREEN}$APP2_URL${NC}"
+    echo -e "  Management LAW: ${GREEN}$MGMT_WORKSPACE${NC}"
+    echo -e "  Event Hub Namespace: ${GREEN}$EH_NAMESPACE${NC}"
+    echo -e "    Bridge Hub: ${GREEN}$EH_BRIDGE${NC}"
+    echo -e "    SIEM Hub: ${GREEN}$EH_SIEM${NC}"
     echo ""
     
     # Save outputs to file
@@ -122,7 +172,9 @@ if [ $? -eq 0 ]; then
     echo -e "     $APP1_URL/firewall/inbound/domain/api.example.com?count=5 (domain-specific)"
     echo -e "     $APP2_URL/firewall/inbound/scenario (realistic API/DB/cache mix)"
     echo -e "3. Wait 5-10 minutes for logs to appear in Log Analytics"
-    echo -e "4. Run verification queries:"
+    echo -e "4. Verify firewall logs in both workspaces:"
+    echo -e "   ${GREEN}$WORKSPACE_NAME${NC} (primary) and ${GREEN}$MGMT_WORKSPACE${NC} (management)"
+    echo -e "5. Run verification queries:"
     echo -e "   ${GREEN}./verify-logs.sh $RG_NAME $WORKSPACE_NAME${NC}"
     echo ""
     echo -e "Or view logs in Azure Portal:"

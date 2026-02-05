@@ -19,6 +19,17 @@ The system uses **separate tables for basic and firewall logs**:
 - Basic logs are lightweight with just 5 core fields
 - Easier to manage retention, access control, and querying by log type
 
+## Firewall Export Path (Primary LAW → Event Hub → Management LAW)
+
+Firewall tables only are exported and re-ingested using Event Hub + DCR:
+
+```
+Apps → DCR → Primary LAW
+Primary LAW → Data Export Rule → Event Hub (bridge)
+Event Hub (bridge) → DCR (EventHub source) → Management LAW
+Management LAW → Data Export Rule → Event Hub (SIEM)
+```
+
 ## Table of Contents
 
 1. [Overview](#overview)
@@ -98,7 +109,7 @@ curl "https://$APP2/firewall/demo"
 ### 3. Verify in Log Analytics (2-5 min delay)
 
 ```kql
-App1Logs_CL
+App1Firewall_CL
 | where TimeGenerated > ago(10m)
 | summarize count() by Action, TrafficType
 ```
